@@ -5,7 +5,7 @@ import math
 import re
 import time
 from structural import structural_order, structural_piece_orders
-from visualizer import CubeVisualizer
+from cube_visualizer import CubeVisualizer
 
 CENTER_INDICES = (4, 10, 12, 14, 16, 22)
 CORE_INDEX = 13

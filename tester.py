@@ -1,7 +1,7 @@
 import numpy as np
 import time
-from engine import QuantumCubeEngine
-from visualizer import CubeVisualizer
+from cube_engine import QuantumCubeEngine
+from cube_visualizer import CubeVisualizer
 
 
 def run_debug_analysis(engine, sequence_str):

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from pyraminx_engine import PyraminxEngine, LAYERS, PIECES, piece_position
-from PyraminxVisualizer import PyraminxShellVisualizer
+from pyraminx_visualizer import PyraminxShellVisualizer
 
 TIPS = {'U': 4, 'R': 0, 'L': 8, 'B': 14}
 AXIALS = {'U': 10, 'R': 12, 'L': 11, 'B': 13}

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from engine import QuantumCubeEngine, CENTER_INDICES
+from cube_engine import QuantumCubeEngine, CENTER_INDICES
 
 T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'"
 

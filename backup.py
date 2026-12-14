@@ -4,7 +4,7 @@ from fractions import Fraction
 import math
 import re
 import time
-from visualizer import CubeVisualizer
+from cube_visualizer import CubeVisualizer
 
 
 class QuantumCubeEngine:

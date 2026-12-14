@@ -8,7 +8,7 @@ from structural import structural_order, structural_piece_orders
 
 # שוחזר מתוך __pycache__/pyraminx_engine.cpython-313.pyc (ההערות המקוריות לא נשמרו ב-bytecode)
 
-# --- גאומטריה: אותם קודקודים כמו ב-PyraminxVisualizer ---
+# --- גאומטריה: אותם קודקודים כמו ב-pyraminx_visualizer ---
 _H = math.sqrt(2 / 3)
 VERTICES = {
     'U': np.array([0, _H, 0]),
@@ -306,7 +306,7 @@ class PyraminxEngine:
 
 if __name__ == "__main__":
     import time
-    from PyraminxVisualizer import PyraminxShellVisualizer
+    from pyraminx_visualizer import PyraminxShellVisualizer
 
     print("🔺 Pyraminx Spectral Engine")
     print("=" * 50)
