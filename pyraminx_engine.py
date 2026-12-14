@@ -1,0 +1,189 @@
+import numpy as np
+import scipy.sparse as sp
+import math
+import re
+
+# שוחזר מתוך __pycache__/pyraminx_engine.cpython-313.pyc (ההערות המקוריות לא נשמרו ב-bytecode)
+
+# --- גאומטריה: אותם קודקודים כמו ב-PyraminxVisualizer ---
+_H = math.sqrt(2 / 3)
+VERTICES = {
+    'U': np.array([0, _H, 0]),
+    'L': np.array([-0.5, 0, -math.sqrt(3) / 6]),
+    'R': np.array([0.5, 0, -math.sqrt(3) / 6]),
+    'B': np.array([0, 0, math.sqrt(3) / 3]),
+}
+CENTROID = sum(VERTICES.values()) / 4
+
+# כל חלק = ממוצע הקודקודים שלו (זהה ל-centers בוויזואלייזר)
+PIECES = {
+    0: 'R', 1: 'RB', 2: 'UR', 3: 'UB', 4: 'U', 5: 'RL', 6: 'LB', 7: 'UL',
+    8: 'L', 9: 'URLB', 10: 'RBL', 11: 'URB', 12: 'LBU', 13: 'ULR', 14: 'B',
+}
+
+# שכבה של קודקוד X: הקצה (tip), 3 המקצועות שנוגעים בו, והמרכז הצירי שלו.
+# המרכז הצירי יושב על הציר של X, במרכז הפאה שמול X (10/11/12/13).
+LAYERS = {
+    'U': [4, 2, 3, 7, 10],
+    'R': [0, 1, 2, 5, 12],
+    'L': [8, 5, 6, 7, 11],
+    'B': [14, 1, 3, 6, 13],
+}
+
+
+def piece_position(i):
+    """מיקום החלק i ביחס למרכז הפירמידה."""
+    return sum(VERTICES[c] for c in PIECES[i]) / len(PIECES[i]) - CENTROID
+
+
+class PyraminxEngine:
+    """
+    מנוע ספקטרלי לפירמינקס - מבוסס על ייצוג מטריצות סיבוב 3×3 לכל חלק.
+    15 חלקים × 9 אלמנטים = 135 ממדים
+    """
+
+    def __init__(self):
+        self.n_cubies = 15
+        self.dim_v = 135
+
+        # מצב פתור: מטריצת יחידה לכל חלק
+        vec_i3 = np.eye(3).flatten(order='F')
+        self.v_solved = np.tile(vec_i3, self.n_cubies)
+
+        # יצירת כל המהלכים
+        self.moves = self._generate_all_moves()
+
+    def get_rotation_matrix(self, axis_name):
+        """
+        מחזיר מטריצת סיבוב של 120° סביב אחד מצירי הפירמינקס.
+        הצירים מתאימים לפאות: U (עליון), R (ימני), L (שמאלי), B (אחורי)
+        כיוון: עם כיוון השעון כשמסתכלים על הקודקוד מבחוץ (הסימון המקובל).
+        """
+        theta = -2 * np.pi / 3
+
+        # הציר: מהמרכז אל הקודקוד (וקטור יחידה), באותה גאומטריה של הוויזואלייזר
+        axis = VERTICES[axis_name] - CENTROID
+        v = axis / np.linalg.norm(axis)
+
+        # נוסחת רודריגס
+        K = np.array([
+            [0, -v[2], v[1]],
+            [v[2], 0, -v[0]],
+            [-v[1], v[0], 0]
+        ])
+
+        R = np.eye(3) + np.sin(theta) * K + (1 - np.cos(theta)) * (K @ K)
+        return R
+
+    def build_move_operator_sparse(self, permutation, R_matrix, layer_indices):
+        """
+        בונה אופרטור מהלך דליל (sparse) שמבצע:
+        1. תמורה (permutation) של החלקים
+        2. סיבוב (rotation) של החלקים בשכבה הנעה
+
+        Args:
+            permutation: מערך של 15 אינדקסים - לאן כל חלק עובר
+            R_matrix: מטריצת סיבוב 3×3
+            layer_indices: רשימת החלקים שמסתובבים (לא רק משתנים מקום)
+        """
+        orientation_op = np.kron(np.eye(3), R_matrix)
+
+        rows, cols, data = [], [], []
+        layer_set = set(layer_indices)
+
+        for target_idx in range(self.n_cubies):
+            source_idx = permutation[target_idx]
+
+            # חלק בשכבה מסתובב, חלק מחוץ לשכבה נשאר כמו שהוא
+            op = orientation_op if target_idx in layer_set else np.eye(9)
+
+            for i in range(9):
+                for j in range(9):
+                    if abs(op[i, j]) > 1e-9:
+                        rows.append(target_idx * 9 + i)
+                        cols.append(source_idx * 9 + j)
+                        data.append(op[i, j])
+
+        return sp.csc_matrix((data, (rows, cols)), shape=(self.dim_v, self.dim_v))
+
+    def _generate_all_moves(self):
+        """
+        יוצר את כל מהלכי הפירמינקס הבסיסיים: U, R, L, B
+        כל מהלך כולל תמורה וסיבוב של 5 חלקים
+        """
+        positions = np.array([piece_position(i) for i in range(self.n_cubies)])
+        all_moves = {}
+
+        for move_name, idx in LAYERS.items():
+            R = self.get_rotation_matrix(move_name)
+
+            # התמורה נגזרת מהגאומטריה: החלק שמגיע ל-t הוא s כך ש- R·pos(s) = pos(t)
+            perm = np.arange(self.n_cubies)
+            for t in idx:
+                dist = np.linalg.norm(positions - R.T @ positions[t], axis=1)
+                s = int(np.argmin(dist))
+                if dist[s] > 1e-9 or s not in idx:
+                    raise ValueError(f"מהלך {move_name}: לא נמצא חלק מקור עבור {t}")
+                perm[t] = s
+
+            op = self.build_move_operator_sparse(perm, R, idx)
+
+            all_moves[move_name] = op
+            all_moves[move_name + "'"] = op.T
+
+        return all_moves
+
+    def get_sequence_matrix(self, sequence):
+        """
+        ממיר רצף מהלכים (כמו "R U R' U'") למטריצה אחת.
+
+        Args:
+            sequence: מחרוזת עם מהלכים (רווחים אופציונליים)
+
+        Returns:
+            מטריצה דלילה המייצגת את כל הרצף
+        """
+        tokens = re.findall(r"([URLB][']?)", sequence)
+
+        final_matrix = sp.eye(self.dim_v, format='csc')
+
+        for token in tokens:
+            final_matrix = self.moves[token] @ final_matrix
+
+        return final_matrix
+
+    def apply_sequence(self, sequence, state=None):
+        """
+        מבצע רצף מהלכים על מצב נתון.
+
+        Args:
+            sequence: רצף מהלכים
+            state: וקטור מצב (ברירת מחדל: פתור)
+
+        Returns:
+            וקטור המצב החדש
+        """
+        if state is None:
+            state = self.v_solved
+
+        M = self.get_sequence_matrix(sequence)
+        return M @ state
+
+
+if __name__ == "__main__":
+    print("🔺 Pyraminx Spectral Engine")
+    print("=" * 50)
+
+    engine = PyraminxEngine()
+
+    # בדיקה: כל מהלך בסיסי בחזקת 3 צריך להחזיר ליחידה
+    print("\n🔍 בדיקת סדרים של מהלכים בסיסיים:")
+    for move in ['U', 'R', 'L', 'B']:
+        M = engine.moves[move]
+        M3 = M @ M @ M
+
+        is_identity = np.allclose(M3.toarray(), np.eye(135), atol=1e-10)
+        print(f"   {move}³ = I? {is_identity}")
+
+    print("\n✅ המנוע מוכן לשימוש!")
+    print("   השתמש ב-PyraminxShellVisualizer לויזואליזציה.")
