@@ -111,6 +111,8 @@ def test_group_size(engine):
     mul = [[rid(a @ b) for b in rots] for a in rots]
     moves = []
     for name in engine.moves:
+        if name[0].islower():  # מהלכי קצוות: כל קצה מוסיף פקטור 3 בלתי תלוי, ה-BFS סופר בלעדיהם
+            continue
         M = engine.moves[name].toarray()
         perm = move_perm(engine, name)
         rot = [rid(M[t * 9:t * 9 + 3, perm[t] * 9:perm[t] * 9 + 3]) for t in range(15)]
@@ -128,3 +130,34 @@ def test_group_size(engine):
                     nxt.append(ns)
         frontier = nxt
     assert len(seen) == 933120
+
+
+@pytest.mark.parametrize("name", list(LAYERS))
+def test_tip_move_rotates_only_its_tip(engine, name):
+    tip = name.lower()
+    M = engine.moves[tip].toarray()
+    eye = np.eye(engine.dim_v)
+    assert np.allclose(M @ M @ M, eye)
+    assert np.allclose(M @ engine.moves[tip + "'"].toarray(), eye)
+    # מחוץ לבלוק של הקצה זו מטריצת יחידה
+    others = [i for i in range(engine.dim_v) if i // 9 != TIPS[name]]
+    assert np.allclose(M[np.ix_(others, others)], np.eye(len(others)))
+    # הקצה מסתובב בדיוק כמו בשכבה הגדולה
+    block = slice(TIPS[name] * 9, TIPS[name] * 9 + 9)
+    assert np.allclose(M[block, block], engine.moves[name].toarray()[block, block])
+
+
+@pytest.mark.parametrize("name", list(LAYERS))
+def test_visualizer_tip_move_changes_one_sticker_per_side_face(engine, name):
+    vis = PyraminxShellVisualizer()
+    faces = face_colors(engine, vis, name.lower())
+    for face, counts in faces.items():
+        assert counts[vis.face_colors[face]] == (9 if face == name else 8), (face, counts)
+
+
+def test_tip_moves_commute_with_everything(engine):
+    for tip in "urlb":
+        for other in ["U", "R", "L", "B", "u", "r", "l", "b"]:
+            a = engine.get_sequence_matrix(tip + other).toarray()
+            b = engine.get_sequence_matrix(other + tip).toarray()
+            assert np.allclose(a, b), (tip, other)

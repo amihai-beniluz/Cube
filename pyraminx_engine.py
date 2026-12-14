@@ -25,6 +25,9 @@ PIECES = {
 
 # שכבה של קודקוד X: הקצה (tip), 3 המקצועות שנוגעים בו, והמרכז הצירי שלו.
 # המרכז הצירי יושב על הציר של X, במרכז הפאה שמול X (10/11/12/13).
+# תבנית של מהלך אחד: אות גדולה = שכבה (2 שכבות), אות קטנה = קצה (tip) בלבד, ' = הפוך
+MOVE_PATTERN = r"[URLBurlb]'?"
+
 LAYERS = {
     'U': [4, 2, 3, 7, 10],
     'R': [0, 1, 2, 5, 12],
@@ -110,8 +113,9 @@ class PyraminxEngine:
 
     def _generate_all_moves(self):
         """
-        יוצר את כל מהלכי הפירמינקס הבסיסיים: U, R, L, B
-        כל מהלך כולל תמורה וסיבוב של 5 חלקים
+        יוצר את כל מהלכי הפירמינקס הבסיסיים:
+        U, R, L, B - תמורה וסיבוב של 5 חלקים (קצה, 3 מקצועות, מרכז צירי)
+        u, r, l, b - סיבוב של הקצה בלבד (הוא יושב על הציר, אז לא זז ממקומו)
         """
         positions = np.array([piece_position(i) for i in range(self.n_cubies)])
         all_moves = {}
@@ -133,6 +137,11 @@ class PyraminxEngine:
             all_moves[move_name] = op
             all_moves[move_name + "'"] = op.T
 
+            tip = next(i for i in idx if PIECES[i] == move_name)
+            tip_op = self.build_move_operator_sparse(np.arange(self.n_cubies), R, [tip])
+            all_moves[move_name.lower()] = tip_op
+            all_moves[move_name.lower() + "'"] = tip_op.T
+
         return all_moves
 
     def get_sequence_matrix(self, sequence):
@@ -145,7 +154,7 @@ class PyraminxEngine:
         Returns:
             מטריצה דלילה המייצגת את כל הרצף
         """
-        tokens = re.findall(r"([URLB][']?)", sequence)
+        tokens = re.findall(MOVE_PATTERN, sequence)
 
         final_matrix = sp.eye(self.dim_v, format='csc')
 
@@ -186,9 +195,9 @@ class PyraminxEngine:
 
 def validate_sequence(sequence):
     """זורק שגיאה אם יש בנוסחה תווים שהמנוע לא מכיר (במקום להתעלם מהם בשקט)."""
-    leftover = re.sub(r"[URLB]'?|\s", "", sequence)
+    leftover = re.sub(MOVE_PATTERN + r"|\s", "", sequence)
     if leftover:
-        raise ValueError(f"תווים לא חוקיים: {leftover!r} (מותר: U R L B, עם ' להיפוך)")
+        raise ValueError(f"תווים לא חוקיים: {leftover!r} (מותר: U R L B, u r l b לקצוות, עם ' להיפוך)")
 
 
 if __name__ == "__main__":
@@ -203,7 +212,7 @@ if __name__ == "__main__":
     print("הקלד 'exit' ליציאה")
 
     while True:
-        user_input = input("\nהזן נוסחה (לדוגמה: RUR'U', ניתן להשתמש בתווים URLB): ")
+        user_input = input("\nהזן נוסחה (לדוגמה: RUR'U' או r'U, ניתן להשתמש בתווים URLB ובקצוות urlb): ")
         if user_input.strip().lower() == 'exit':
             break
 
@@ -212,7 +221,7 @@ if __name__ == "__main__":
             start_time = time.time()
 
             M_seq = engine.get_sequence_matrix(user_input)
-            L = len(re.findall(r"[URLB]'?", user_input))
+            L = len(re.findall(MOVE_PATTERN, user_input))
 
             k = engine.brute_force_order(M_seq)
             duration = time.time() - start_time
