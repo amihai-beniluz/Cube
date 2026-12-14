@@ -6,13 +6,109 @@ import re
 import time
 from visualizer import CubeVisualizer
 
+CENTER_INDICES = (4, 10, 12, 14, 16, 22)
+CORE_INDEX = 13
+MODES = ("standard", "supercube")
+
+
 class QuantumCubeEngine:
-    def __init__(self):
+    def __init__(self, mode="standard"):
         self.n_cubies = 27
-        self.dim_v = 243
         vec_i3 = np.eye(3).flatten(order='F')
-        self.v_solved = np.tile(vec_i3, self.n_cubies)
-        self.moves = self._generate_all_moves()
+        # המודל המלא (supercube): 27 בלוקים של 9, נבנה פעם אחת
+        self.full_v_solved = np.tile(vec_i3, self.n_cubies)
+        self.full_moves = self._generate_all_moves()
+        self.set_mode(mode)
+
+    # ------------------------------------------------------------------
+    # מצבים: standard / supercube
+    # ------------------------------------------------------------------
+    @staticmethod
+    def center_normal(i):
+        """הנורמל המקורי של קוביה i (המיקום שלה ביחס למרכז הקוביה)."""
+        return np.array([i // 9 - 1, (i % 9) // 3 - 1, i % 3 - 1])
+
+    def set_mode(self, mode):
+        """
+        supercube: כל קוביה (כולל מרכזים) = בלוק של 9 (vec(R)), ממד 243.
+        standard:  כל מרכז = בלוק של 3 בלבד, הווקטור Rᵀ·p (p = נורמל המשבצת),
+                   כלומר הנורמל המקורי של המרכז שיושב במשבצת. ממד 207.
+                   R·n = n  ⇔  Rᵀ·p = p, והסיבוב של המרכז סביב הציר שלו נעלם.
+        האופרטור המוקטן הוא Π·M·Πᵀ, והוא נשאר ליניארי ואורתוגונלי.
+        """
+        if mode not in MODES:
+            raise ValueError(f"מצב לא מוכר: {mode!r}. אפשרויות: {MODES}")
+        self.mode = mode
+
+        sizes = [3 if (mode == "standard" and i in CENTER_INDICES) else 9
+                 for i in range(self.n_cubies)]
+        offsets = np.concatenate([[0], np.cumsum(sizes)])
+        self.dim_v = int(offsets[-1])
+        self.block_slices = [slice(int(offsets[i]), int(offsets[i + 1])) for i in range(self.n_cubies)]
+        self.dim_to_cubie = np.repeat(np.arange(self.n_cubies), sizes)
+
+        if mode == "supercube":
+            self.projection = None
+            self.moves = self.full_moves
+            self.v_solved = self.full_v_solved
+            return
+
+        # בניית Π: מטריצת בחירה (עם סימן) בגודל 207×243
+        rows, cols, data = [], [], []
+        for i in range(self.n_cubies):
+            off = int(offsets[i])
+            if i in CENTER_INDICES:
+                p = self.center_normal(i)
+                a = int(np.flatnonzero(p)[0])
+                for j in range(3):  # (Rᵀp)_j = p_a · R[a, j],  R[a, j] נמצא ב- j*3+a (order='F')
+                    rows.append(off + j); cols.append(i * 9 + j * 3 + a); data.append(p[a])
+            else:
+                for j in range(9):
+                    rows.append(off + j); cols.append(i * 9 + j); data.append(1)
+        P = sp.csc_matrix((data, (rows, cols)), shape=(self.dim_v, 243))
+        self.projection = P
+        self.moves = {name: (P @ op @ P.T).tocsc() for name, op in self.full_moves.items()}
+        self.v_solved = P @ self.full_v_solved
+
+    def is_solved(self, v, atol=1e-5):
+        return np.allclose(v, self.v_solved, atol=atol)
+
+    def brute_force_order(self, M, max_k=100000):
+        """מפעיל את M שוב ושוב על המצב הפתור עד שחוזרים אליו."""
+        v = self.v_solved
+        for k in range(1, max_k + 1):
+            v = M @ v
+            if self.is_solved(v):
+                return k
+        raise RuntimeError(f"לא חזרנו למצב הפתור תוך {max_k} צעדים")
+
+    def to_full_state(self, v):
+        """
+        ממיר וקטור מצב (בכל מצב) לווקטור 243 המלא, בשביל הוויזואלייזר.
+        במצב standard הסיבוב של מרכז סביב הציר שלו לא ידוע, ולכן נבחר סיבוב
+        מינימלי כלשהו ששולח את w (הנורמל המקורי) ל-p (המשבצת). זה לא משפיע על הציור.
+        """
+        if self.mode == "supercube":
+            return v
+        full = np.zeros(243)
+        for i in range(self.n_cubies):
+            block = v[self.block_slices[i]]
+            if i not in CENTER_INDICES:
+                full[i * 9:(i + 1) * 9] = block
+                continue
+            p = self.center_normal(i).astype(float)
+            w = np.round(block)
+            if np.allclose(w, p):
+                R = np.eye(3)
+            elif np.allclose(w, -p):
+                a = np.roll(np.abs(p), 1)  # ציר ניצב ל-p
+                R = 2 * np.outer(a, a) - np.eye(3)
+            else:
+                k = np.cross(w, p)
+                K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+                R = np.eye(3) + K + K @ K  # רודריגס עבור 90°
+            full[i * 9:(i + 1) * 9] = R.flatten(order='F')
+        return full
 
     def get_rotation_matrix(self, axis):
         if axis == 'x':
@@ -237,7 +333,7 @@ class QuantumCubeEngine:
 
             # מציאת קוביות פעילות בווקטור העצמי
             active_dimensions = np.where(np.abs(evecs[:, idx]) > 1e-4)[0]
-            active_cubies = set(int(dim // 9) for dim in active_dimensions)
+            active_cubies = set(int(self.dim_to_cubie[dim]) for dim in active_dimensions)
 
             if order not in cycle_components:
                 cycle_components[order] = set()
@@ -292,28 +388,42 @@ class QuantumCubeEngine:
 
         print("\n--- דוח ניתוח אחרי 2 ביצועים ---")
         for i in range(27):
-            start = i * 9
-            end = (i + 1) * 9
+            blk = self.block_slices[i]
             # השוואת הבלוק של הקובייה ה-i לבלוק הפתור שלה
-            if not np.allclose(v2[start:end], self.v_solved[start:end], atol=1e-3):
+            if not np.allclose(v2[blk], self.v_solved[blk], atol=1e-3):
                 print(f"❌ קובייה {i} לא חזרה למצבה המקורי!")
+                if v2[blk].size != 9:
+                    continue  # מרכז במצב standard: רק כיוון הפאה, אין מטריצה
                 # בדיקה אם המיקום חזר אבל הכיוון השתנה
-                pos_solved = self.v_solved[start:end].reshape(3, 3)
-                pos_current = v2[start:end].reshape(3, 3)
+                pos_solved = self.v_solved[blk].reshape(3, 3)
+                pos_current = v2[blk].reshape(3, 3)
                 if np.trace(pos_current.T @ pos_solved) > 0:  # המיון כלשהו במיקום
                     print(f"   מצב: המיקום נכון, אבל האוריינטציה 'מסובבת'.")
 
 
 # --- Main ---
+def choose_mode():
+    print("\n🎛️  בחר מצב:")
+    print("   1. standard  - קוביה רגילה (סיבוב מרכז סביב הציר שלו לא נחשב)")
+    print("   2. supercube - גם הסיבוב של המרכזים נחשב")
+    choice = input("בחירה (1/2, Enter = standard): ").strip().lower()
+    return "supercube" if choice in ("2", "supercube", "s") else "standard"
+
+
 if __name__ == "__main__":
-    engine = QuantumCubeEngine()
+    engine = QuantumCubeEngine(mode=choose_mode())
     visualizer = CubeVisualizer()
     print("--- מנוע ספקטרלי לקוביה הונגרית ---")
+    print(f"🎛️  מצב נוכחי: {engine.mode} (הקלד 'mode' כדי להחליף, 'exit' ליציאה)")
 
     while True:
-        user_input = input("\nהזן נוסחה (לדוגמה: RUR'U', ניתן להשתמש בתווים UDLRFBudlrfbMSExyz): ")
+        user_input = input(f"\n[{engine.mode}] הזן נוסחה (לדוגמה: RUR'U', ניתן להשתמש בתווים UDLRFBudlrfbMSExyz): ")
         if user_input.lower() == 'exit':
             break
+        if user_input.strip().lower() == 'mode':
+            engine.set_mode(choose_mode())
+            print(f"✅ עברנו למצב: {engine.mode}")
+            continue
 
         try:
             start_time = time.time()
@@ -322,7 +432,7 @@ if __name__ == "__main__":
             M_seq, L = engine.get_sequence_matrix(user_input)
             print("מציג את מצב הקוביה אחרי הרצף...")
             v_after_seq = M_seq @ engine.v_solved
-            visualizer.draw_cube(v_after_seq, title=f"State after: {user_input}")
+            visualizer.draw_cube(engine.to_full_state(v_after_seq), title=f"State after: {user_input}")
 
             # 2. חישוב הסדר (k) באמצעות ערכים עצמיים
             k = engine.analyze_spectral_structure(M_seq)
@@ -336,11 +446,11 @@ if __name__ == "__main__":
             v_final = M_k @ engine.v_solved
 
             # בדיקה אם הווקטור הסופי זהה לווקטור הפתור
-            is_solved = np.allclose(v_final, engine.v_solved, atol=1e-5)
+            is_solved = engine.is_solved(v_final)
 
             duration = time.time() - start_time
 
-            print(f"\n📊 תוצאות עבור: {user_input}")
+            print(f"\n📊 תוצאות עבור: {user_input} (מצב: {engine.mode})")
             print(f"   • סדר (k): {k}")
             print(f"   • סה\"כ מהלכים (L*k): {L * k}")
             print(f"   • זמן חישוב: {duration:.4f} שניות")

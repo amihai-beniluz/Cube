@@ -40,7 +40,7 @@ def run_debug_analysis(engine, sequence_str):
 
 if __name__ == "__main__":
     # אתחול המערכות
-    engine = QuantumCubeEngine()
+    engine = QuantumCubeEngine(mode="supercube")  # בדיקות על המודל המלא (243)
     visualizer = CubeVisualizer()
 
     # רצף הבדיקה הבעייתי

@@ -1,0 +1,103 @@
+import numpy as np
+import pytest
+
+from engine import QuantumCubeEngine, CENTER_INDICES
+
+T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'"
+
+CASES = [
+    ("standard", "U", 4),
+    ("standard", "R U R' U'", 6),
+    ("standard", "R2 U2", 6),
+    ("standard", "R U", 105),
+    ("standard", T_PERM, 2),
+    ("standard", "R U2 D' B D'", 1260),
+    ("standard", "M2 U M2 U2 M2 U M2", 2),
+    ("standard", "x", 4),
+    ("supercube", "R U", 420),
+    ("supercube", T_PERM, 4),
+]
+
+
+_engines = {}
+
+
+def get_engine(mode):
+    if mode not in _engines:
+        _engines[mode] = QuantumCubeEngine(mode=mode)
+    return _engines[mode]
+
+
+@pytest.fixture(params=["standard", "supercube"])
+def engine(request):
+    return get_engine(request.param)
+
+
+@pytest.mark.parametrize("mode,seq,expected", CASES, ids=[f"{m}:{s}" for m, s, _ in CASES])
+def test_order_spectral(mode, seq, expected):
+    eng = get_engine(mode)
+    M, _ = eng.get_sequence_matrix(seq)
+    assert eng.analyze_spectral_structure(M) == expected
+
+
+@pytest.mark.parametrize("mode,seq,expected", CASES, ids=[f"{m}:{s}" for m, s, _ in CASES])
+def test_order_brute_force(mode, seq, expected):
+    eng = get_engine(mode)
+    M, _ = eng.get_sequence_matrix(seq)
+    assert eng.brute_force_order(M) == expected
+
+
+def test_dimensions(engine):
+    assert engine.dim_v == {"standard": 207, "supercube": 243}[engine.mode]
+    assert engine.v_solved.shape == (engine.dim_v,)
+    assert len(engine.dim_to_cubie) == engine.dim_v
+
+
+def test_moves_orthogonal(engine):
+    eye = np.eye(engine.dim_v)
+    for name, op in engine.moves.items():
+        d = op.toarray()
+        assert np.allclose(d @ d.T, eye), name
+
+
+def test_projection_commutes_with_moves():
+    """Π·M_full = M_std·Π: הייצוג המוקטן הוא באמת מנה של המודל המלא."""
+    eng = get_engine("standard")
+    P = eng.projection
+    for name, full_op in eng.full_moves.items():
+        assert np.allclose((P @ full_op).toarray(), (eng.moves[name] @ P).toarray()), name
+
+
+def test_tperm_squared_differs_only_by_center_spin():
+    """T-perm² פותר קוביה רגילה; ב-supercube רק מרכז U (14) נשאר מסובב."""
+    std, sup = get_engine("standard"), get_engine("supercube")
+    M_std, _ = std.get_sequence_matrix(f"({T_PERM})2")
+    M_sup, _ = sup.get_sequence_matrix(f"({T_PERM})2")
+    assert std.is_solved(M_std @ std.v_solved)
+    v = M_sup @ sup.v_solved
+    unsolved = [i for i in range(27)
+                if not np.allclose(v[sup.block_slices[i]], sup.v_solved[sup.block_slices[i]])]
+    assert unsolved == [14]
+
+
+def test_whole_cube_rotation_not_solved():
+    eng = get_engine("standard")
+    for seq in ["x", "y", "z", "x2", "M", "E", "S"]:
+        M, _ = eng.get_sequence_matrix(seq)
+        v = M @ eng.v_solved
+        assert not eng.is_solved(v), seq
+        moved = [c for c in CENTER_INDICES
+                 if not np.allclose(v[eng.block_slices[c]], eng.v_solved[eng.block_slices[c]])]
+        assert moved, seq
+
+
+def test_to_full_state_roundtrip():
+    eng = get_engine("standard")
+    for seq in ["x", "R U M' E2 S y'", T_PERM]:
+        M, _ = eng.get_sequence_matrix(seq)
+        v = M @ eng.v_solved
+        full = eng.to_full_state(v)
+        assert np.allclose(eng.projection @ full, v), seq
+        for i in range(27):
+            R = full[i * 9:(i + 1) * 9].reshape(3, 3, order="F")
+            assert np.allclose(R @ R.T, np.eye(3)) and np.isclose(np.linalg.det(R), 1), (seq, i)
