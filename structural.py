@@ -27,9 +27,10 @@ def _block_order(Q, max_order, atol):
     raise ValueError(f"לבלוק אין סדר עד {max_order} - המטריצה אינה מהלך חוקי")
 
 
-def structural_piece_orders(M, block_slices, dim_to_cubie, max_block_order=12, atol=1e-6):
+def monomial_blocks(M, block_slices, dim_to_cubie):
     """
-    לכל חלק: אחרי כמה ביצועים של M הוא חוזר למקומו ולכיוונו.
+    מפרק מטריצה מונומיאלית בבלוקים: src[t] = החלק שמגיע למשבצת t,
+    block[t] = הבלוק M[t, src[t]] (המטריצה הקטנה שמסובבת אותו בדרך).
 
     Args:
         M: מטריצה דלילה, מונומיאלית בבלוקים
@@ -38,8 +39,6 @@ def structural_piece_orders(M, block_slices, dim_to_cubie, max_block_order=12, a
     """
     M = M.tocsr()
     n = len(block_slices)
-
-    # src[t] = החלק שמגיע למשבצת t;  block[t] = הבלוק M[t, src[t]]
     src = [0] * n
     block = [None] * n
     for t, rows in enumerate(block_slices):
@@ -48,6 +47,13 @@ def structural_piece_orders(M, block_slices, dim_to_cubie, max_block_order=12, a
             raise ValueError(f"המשבצת {t} מקבלת מ-{sorted(sources)}: המטריצה אינה מונומיאלית בבלוקים")
         src[t] = sources.pop()
         block[t] = M[rows, block_slices[src[t]]].toarray()
+    return src, block
+
+
+def structural_piece_orders(M, block_slices, dim_to_cubie, max_block_order=12, atol=1e-6):
+    """לכל חלק: אחרי כמה ביצועים של M הוא חוזר למקומו ולכיוונו (הארגומנטים כמו ב-monomial_blocks)."""
+    n = len(block_slices)
+    src, block = monomial_blocks(M, block_slices, dim_to_cubie)
 
     orders = [0] * n
     for start in range(n):

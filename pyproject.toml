@@ -7,9 +7,15 @@ dependencies = [
     "numpy>=2.5.5",
     "scipy>=1.18.1",
     "scipy-stubs~=1.18.1",
+    "sympy>=1.14.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: בדיקות איטיות (גודל החבורה של המגהמינקס). לדלג: pytest -m 'not slow'",
 ]

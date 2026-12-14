@@ -236,7 +236,13 @@ class CubeEngine:
             n //= 2
         return result
 
-    def get_sequence_matrix(self, sequence_str):
+    def parse_sequence(self, sequence_str):
+        """
+        ממיר נוסחה למטריצה אחת, עם סוגריים וחזקות.
+
+        Returns:
+            (מטריצה דלילה של כל הנוסחה, מספר המהלכים L)
+        """
         algo = sequence_str.replace(" ", "")
         temp_data = {}
 
@@ -295,6 +301,10 @@ class CubeEngine:
                 final_m = m_p @ final_m
                 total_steps += c_p
         return final_m, total_steps
+
+    def get_sequence_matrix(self, sequence_str):
+        """ממיר נוסחה למטריצה דלילה אחת (בלי מספר המהלכים; לזה יש parse_sequence)."""
+        return self.parse_sequence(sequence_str)[0]
 
     def calculate_order_spectral(self, M):
         evals = np.linalg.eigvals(M.toarray())
@@ -438,7 +448,7 @@ if __name__ == "__main__":
             start_time = time.time()
 
             # 1. חישוב מטריצת הרצף
-            M_seq, L = engine.get_sequence_matrix(user_input)
+            M_seq, L = engine.parse_sequence(user_input)
             print("מציג את מצב הקוביה אחרי הרצף...")
             v_after_seq = M_seq @ engine.v_solved
             visualizer.draw_cube(engine.to_full_state(v_after_seq), title=f"State after: {user_input}")

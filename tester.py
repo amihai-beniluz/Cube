@@ -13,7 +13,7 @@ def run_debug_analysis(engine, sequence_str):
     print(f"{'=' * 40}")
 
     # 1. חישוב המטריצה המשולבת
-    M_seq, _ = engine.get_sequence_matrix(sequence_str)
+    M_seq = engine.get_sequence_matrix(sequence_str)
     M_dense = M_seq.toarray()
 
     # 2. בדיקת אורתוגונליות גלובלית (האם המנוע 'מעקם' את המרחב?)
@@ -30,7 +30,7 @@ def run_debug_analysis(engine, sequence_str):
     # נבדוק אם המהלכים המבטלים (בסדר הפוך) מחזירים למצב פתור
     if sequence_str == "UL":
         inv_sequence = "L' U'"
-        M_inv, _ = engine.get_sequence_matrix(inv_sequence)
+        M_inv = engine.get_sequence_matrix(inv_sequence)
         identity_check = np.allclose((M_inv @ M_seq).toarray(), np.eye(243), atol=1e-5)
         print(f"3. בדיקת ביטול (L' U' * UL == I): {'✅ תקין' if identity_check else '❌ שגיאה במנוע (חוסר עקביות)'}")
 
@@ -65,7 +65,7 @@ if __name__ == "__main__":
             break
 
         try:
-            M_seq, L = engine.get_sequence_matrix(user_input)
+            M_seq = engine.get_sequence_matrix(user_input)
             v_after_seq = M_seq @ engine.v_solved
 
             # בדיקת סדר (k)

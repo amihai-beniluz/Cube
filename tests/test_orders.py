@@ -36,14 +36,14 @@ def engine(request):
 @pytest.mark.parametrize("mode,seq,expected", CASES, ids=[f"{m}:{s}" for m, s, _ in CASES])
 def test_order_spectral(mode, seq, expected):
     eng = get_engine(mode)
-    M, _ = eng.get_sequence_matrix(seq)
+    M = eng.get_sequence_matrix(seq)
     assert eng.analyze_spectral_structure(M) == expected
 
 
 @pytest.mark.parametrize("mode,seq,expected", CASES, ids=[f"{m}:{s}" for m, s, _ in CASES])
 def test_order_brute_force(mode, seq, expected):
     eng = get_engine(mode)
-    M, _ = eng.get_sequence_matrix(seq)
+    M = eng.get_sequence_matrix(seq)
     assert eng.brute_force_order(M) == expected
 
 
@@ -71,8 +71,8 @@ def test_projection_commutes_with_moves():
 def test_tperm_squared_differs_only_by_center_spin():
     """T-perm² פותר קוביה רגילה; ב-supercube רק מרכז U (14) נשאר מסובב."""
     std, sup = get_engine("standard"), get_engine("supercube")
-    M_std, _ = std.get_sequence_matrix(f"({T_PERM})2")
-    M_sup, _ = sup.get_sequence_matrix(f"({T_PERM})2")
+    M_std = std.get_sequence_matrix(f"({T_PERM})2")
+    M_sup = sup.get_sequence_matrix(f"({T_PERM})2")
     assert std.is_solved(M_std @ std.v_solved)
     v = M_sup @ sup.v_solved
     unsolved = [i for i in range(27)
@@ -83,7 +83,7 @@ def test_tperm_squared_differs_only_by_center_spin():
 def test_whole_cube_rotation_not_solved():
     eng = get_engine("standard")
     for seq in ["x", "y", "z", "x2", "M", "E", "S"]:
-        M, _ = eng.get_sequence_matrix(seq)
+        M = eng.get_sequence_matrix(seq)
         v = M @ eng.v_solved
         assert not eng.is_solved(v), seq
         moved = [c for c in CENTER_INDICES
@@ -94,7 +94,7 @@ def test_whole_cube_rotation_not_solved():
 def test_to_full_state_roundtrip():
     eng = get_engine("standard")
     for seq in ["x", "R U M' E2 S y'", T_PERM]:
-        M, _ = eng.get_sequence_matrix(seq)
+        M = eng.get_sequence_matrix(seq)
         v = M @ eng.v_solved
         full = eng.to_full_state(v)
         assert np.allclose(eng.projection @ full, v), seq
@@ -106,7 +106,7 @@ def test_to_full_state_roundtrip():
 @pytest.mark.parametrize("mode,seq,expected", CASES, ids=[f"{m}:{s}" for m, s, _ in CASES])
 def test_order_structural(mode, seq, expected):
     eng = get_engine(mode)
-    M, _ = eng.get_sequence_matrix(seq)
+    M = eng.get_sequence_matrix(seq)
     assert eng.calculate_order_structural(M) == expected
 
 
@@ -115,7 +115,7 @@ def test_structural_piece_orders_match_spectral(engine, seq):
     """לכל קוביה: הסדר המבני = LCM של סדרי הערכים העצמיים שהווקטורים העצמיים שלהם נוגעים בה."""
     from fractions import Fraction
     import math
-    M, _ = engine.get_sequence_matrix(seq)
+    M = engine.get_sequence_matrix(seq)
     evals, evecs = np.linalg.eig(M.toarray())
     spectral = [1] * 27
     for ev, vec in zip(evals, evecs.T):
@@ -125,3 +125,11 @@ def test_structural_piece_orders_match_spectral(engine, seq):
             c = int(engine.dim_to_cubie[dim])
             spectral[c] = math.lcm(spectral[c], q)
     assert engine.structural_piece_orders(M) == spectral
+
+
+@pytest.mark.parametrize("seq,length", [("R U R' U'", 4), ("R2", 1), ("(R U)5", 10)])
+def test_parse_sequence_api(engine, seq, length):
+    """API אחיד בכל המנועים: parse_sequence מחזיר (M, L), ו-get_sequence_matrix רק את M."""
+    M, L = engine.parse_sequence(seq)
+    assert L == length
+    assert np.allclose(engine.get_sequence_matrix(seq).toarray(), M.toarray())
