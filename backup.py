@@ -7,7 +7,7 @@ import time
 from cube_visualizer import CubeVisualizer
 
 
-class QuantumCubeEngine:
+class CubeEngine:
     def __init__(self):
         self.n_cubies = 27
         self.dim_v = 243
@@ -358,7 +358,7 @@ class QuantumCubeEngine:
 
 # --- Main ---
 if __name__ == "__main__":
-    engine = QuantumCubeEngine()
+    engine = CubeEngine()
     visualizer = CubeVisualizer()
     print("--- מנוע ספקטרלי לקוביה הונגרית (עם אימות עצמי) ---")
 

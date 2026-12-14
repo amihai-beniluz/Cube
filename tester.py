@@ -1,6 +1,6 @@
 import numpy as np
 import time
-from cube_engine import QuantumCubeEngine
+from cube_engine import CubeEngine
 from cube_visualizer import CubeVisualizer
 
 
@@ -40,7 +40,7 @@ def run_debug_analysis(engine, sequence_str):
 
 if __name__ == "__main__":
     # אתחול המערכות
-    engine = QuantumCubeEngine(mode="supercube")  # בדיקות על המודל המלא (243)
+    engine = CubeEngine(mode="supercube")  # בדיקות על המודל המלא (243)
     visualizer = CubeVisualizer()
 
     # רצף הבדיקה הבעייתי

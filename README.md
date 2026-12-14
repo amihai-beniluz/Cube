@@ -270,7 +270,7 @@ B (R U)0 L          ← חזקה 0 = כלום, שקול ל-BL
 
 | קובץ | תפקיד |
 |---|---|
-| `cube_engine.py` | מנוע הקובייה (`QuantumCubeEngine`): מהלכים, פירוק נוסחאות, מצבי standard ו־supercube, סדר ספקטרלי ומבני, ולולאה אינטראקטיבית |
+| `cube_engine.py` | מנוע הקובייה (`CubeEngine`): מהלכים, פירוק נוסחאות, מצבי standard ו־supercube, סדר ספקטרלי ומבני, ולולאה אינטראקטיבית |
 | `pyraminx_engine.py` | מנוע הפירמינקס (`PyraminxEngine`): גאומטריה, מהלכים, פירוק נוסחאות, סדר ספקטרלי ומבני, ולולאה אינטראקטיבית |
 | `megaminx_engine.py` | מנוע המגהמינקס (`MegaminxEngine`): גאומטריה, מהלכים, פירוק נוסחאות, מצבי standard ו־supercube, סדר ספקטרלי ומבני, ולולאה אינטראקטיבית |
 | `structural.py` | חישוב הסדר המבני, משותף לכל המנועים |
@@ -306,7 +306,7 @@ uv run pytest -q tests/test_pyraminx.py -k structural
 
 ```python
 from pyraminx_engine import PyraminxEngine
-from cube_engine import QuantumCubeEngine
+from cube_engine import CubeEngine
 from megaminx_engine import MegaminxEngine
 
 pyra = PyraminxEngine()
@@ -316,7 +316,7 @@ pyra.calculate_order_structural(M)               # 12
 pyra.calculate_order_spectral(M)                 # 12
 pyra.structural_piece_orders(M)                  # סדר לכל אחד מ-15 החלקים
 
-cube = QuantumCubeEngine(mode="supercube")       # או "standard"
+cube = CubeEngine(mode="supercube")       # או "standard"
 M, L = cube.get_sequence_matrix("R U")
 cube.calculate_order_structural(M)               # 420
 cube.brute_force_order(M)                        # 420
@@ -326,4 +326,4 @@ M, L = mega.parse_sequence("R U")
 mega.calculate_order_structural(M)               # 315
 ```
 
-שימו לב להבדל בין המנועים: ב־`QuantumCubeEngine` הפונקציה `get_sequence_matrix` מחזירה זוג `(M, L)`, וב־`PyraminxEngine` וב־`MegaminxEngine` היא מחזירה רק את M. כדי לקבל בהם גם את L, משתמשים ב־`parse_sequence`.
+שימו לב להבדל בין המנועים: ב־`CubeEngine` הפונקציה `get_sequence_matrix` מחזירה זוג `(M, L)`, וב־`PyraminxEngine` וב־`MegaminxEngine` היא מחזירה רק את M. כדי לקבל בהם גם את L, משתמשים ב־`parse_sequence`.

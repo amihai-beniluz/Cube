@@ -12,7 +12,7 @@ CORE_INDEX = 13
 MODES = ("standard", "supercube")
 
 
-class QuantumCubeEngine:
+class CubeEngine:
     def __init__(self, mode="standard"):
         self.n_cubies = 27
         vec_i3 = np.eye(3).flatten(order='F')
@@ -420,7 +420,7 @@ def choose_mode():
 
 
 if __name__ == "__main__":
-    engine = QuantumCubeEngine(mode=choose_mode())
+    engine = CubeEngine(mode=choose_mode())
     visualizer = CubeVisualizer()
     print("--- מנוע ספקטרלי לקוביה הונגרית ---")
     print(f"🎛️  מצב נוכחי: {engine.mode} (הקלד 'mode' כדי להחליף, 'exit' ליציאה)")

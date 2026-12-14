@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from cube_engine import QuantumCubeEngine, CENTER_INDICES
+from cube_engine import CubeEngine, CENTER_INDICES
 
 T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'"
 
@@ -24,7 +24,7 @@ _engines = {}
 
 def get_engine(mode):
     if mode not in _engines:
-        _engines[mode] = QuantumCubeEngine(mode=mode)
+        _engines[mode] = CubeEngine(mode=mode)
     return _engines[mode]
 
 
