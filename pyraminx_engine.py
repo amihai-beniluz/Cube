@@ -34,6 +34,8 @@ CORE = [i for i, p in PIECES.items() if len(p) == 4]
 # המרכז הצירי יושב על הציר של X, במרכז הפאה שמול X (10/11/12/13).
 # תבנית של מהלך אחד: אות גדולה = שכבה (2 שכבות), אות קטנה = קצה (tip) בלבד, ' = הפוך
 MOVE_PATTERN = r"[URLBurlb]'?"
+# אסימונים של נוסחה: מהלך עם חזקה אופציונלית (U2, R'3), פתיחת סוגריים, סגירה עם חזקה ((RU)5), רווח
+TOKEN_PATTERN = re.compile(r"\s+|(?P<move>" + MOVE_PATTERN + r")(?P<move_pow>\d*)|(?P<open>\()|(?P<close>\))(?P<close_pow>\d*)")
 
 LAYERS = {
     'U': [4, 2, 3, 7, 10],
@@ -151,24 +153,56 @@ class PyraminxEngine:
 
         return all_moves
 
-    def get_sequence_matrix(self, sequence):
-        """
-        ממיר רצף מהלכים (כמו "R U R' U'") למטריצה אחת.
+    def sparse_power(self, matrix, n):
+        """העלאה בחזקה בשיטת Binary Exponentiation על מטריצה דלילה."""
+        result = sp.eye(self.dim_v, format='csc')
+        base = matrix
+        while n > 0:
+            if n % 2 == 1:
+                result = base @ result
+            base = base @ base
+            n //= 2
+        return result
 
-        Args:
-            sequence: מחרוזת עם מהלכים (רווחים אופציונליים)
+    def parse_sequence(self, sequence):
+        """
+        ממיר נוסחה למטריצה אחת, עם סוגריים (גם מקוננים) וחזקות, כמו במנוע של הקוביה:
+        "(R U R' U')3", "((RU)2 L')4", "U2" (= U U).
 
         Returns:
-            מטריצה דלילה המייצגת את כל הרצף
+            (מטריצה דלילה של כל הנוסחה, מספר המהלכים L)
+            מהלך עם חזקה נספר כמהלך אחד (כמו R2 בקוביה); קבוצה בחזקה n נספרת n פעמים.
         """
-        tokens = re.findall(MOVE_PATTERN, sequence)
+        # מחסנית של [מטריצה, מספר מהלכים] - רמה לכל סוגריים פתוחים
+        stack = [[sp.eye(self.dim_v, format='csc'), 0]]
+        pos = 0
+        while pos < len(sequence):
+            m = TOKEN_PATTERN.match(sequence, pos)
+            if not m:
+                raise ValueError(f"תו לא חוקי במיקום {pos}: {sequence[pos]!r} "
+                                 f"(מותר: U R L B, u r l b לקצוות, ' להיפוך, סוגריים וחזקות)")
+            pos = m.end()
+            if m.group("move"):
+                n = int(m.group("move_pow") or 1)
+                stack[-1][0] = self.sparse_power(self.moves[m.group("move")], n) @ stack[-1][0]
+                stack[-1][1] += 1
+            elif m.group("open"):
+                stack.append([sp.eye(self.dim_v, format='csc'), 0])
+            elif m.group("close"):
+                if len(stack) == 1:
+                    raise ValueError(f"סוגר ')' בלי '(' מתאים במיקום {m.start()}")
+                inner, count = stack.pop()
+                n = int(m.group("close_pow") or 1)
+                stack[-1][0] = self.sparse_power(inner, n) @ stack[-1][0]
+                stack[-1][1] += count * n
+        if len(stack) > 1:
+            raise ValueError("חסר ')' לסגירת סוגריים")
+        M, L = stack[0]
+        return M.tocsc(), L
 
-        final_matrix = sp.eye(self.dim_v, format='csc')
-
-        for token in tokens:
-            final_matrix = self.moves[token] @ final_matrix
-
-        return final_matrix
+    def get_sequence_matrix(self, sequence):
+        """ממיר נוסחה (כמו "R U R' U'" או "(RU)3") למטריצה דלילה אחת."""
+        return self.parse_sequence(sequence)[0]
 
     def apply_sequence(self, sequence, state=None):
         """
@@ -258,13 +292,6 @@ class PyraminxEngine:
         return k
 
 
-def validate_sequence(sequence):
-    """זורק שגיאה אם יש בנוסחה תווים שהמנוע לא מכיר (במקום להתעלם מהם בשקט)."""
-    leftover = re.sub(MOVE_PATTERN + r"|\s", "", sequence)
-    if leftover:
-        raise ValueError(f"תווים לא חוקיים: {leftover!r} (מותר: U R L B, u r l b לקצוות, עם ' להיפוך)")
-
-
 if __name__ == "__main__":
     import time
     from PyraminxVisualizer import PyraminxShellVisualizer
@@ -277,16 +304,14 @@ if __name__ == "__main__":
     print("הקלד 'exit' ליציאה")
 
     while True:
-        user_input = input("\nהזן נוסחה (לדוגמה: RUR'U' או r'U, ניתן להשתמש בתווים URLB ובקצוות urlb): ")
+        user_input = input("\nהזן נוסחה (לדוגמה: RUR'U', r'U או (RU)5, ניתן להשתמש בתווים URLB, בקצוות urlb, בסוגריים ובחזקות): ")
         if user_input.strip().lower() == 'exit':
             break
 
         try:
-            validate_sequence(user_input)
             start_time = time.time()
 
-            M_seq = engine.get_sequence_matrix(user_input)
-            L = len(re.findall(MOVE_PATTERN, user_input))
+            M_seq, L = engine.parse_sequence(user_input)
 
             # הסדר מתוך הערכים העצמיים, ואימות בהעלאה בחזקה
             k = engine.analyze_spectral_structure(M_seq)

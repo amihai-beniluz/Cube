@@ -186,3 +186,35 @@ def test_spectral_piece_orders_match_brute_force(engine, seq):
             v, k = M @ v, k + 1
         expected.append(k)
     assert engine.spectral_piece_orders(M) == expected
+
+
+@pytest.mark.parametrize("grouped,flat", [
+    ("(RUR'U')3", "RUR'U' RUR'U' RUR'U'"),
+    ("U2", "UU"),
+    ("U'2", "U'U'"),
+    ("r3", ""),
+    ("((RU)2 L')2", "RURUL' RURUL'"),
+    ("B (RU)0 L", "BL"),
+    ("(R(UL)2)2 b", "RULUL RULUL b"),
+])
+def test_parentheses_and_powers(engine, grouped, flat):
+    assert np.allclose(engine.get_sequence_matrix(grouped).toarray(),
+                       engine.get_sequence_matrix(flat).toarray())
+
+
+@pytest.mark.parametrize("seq,length", [("RUR'U'", 4), ("U2", 1), ("(RU)5", 10), ("((RU)2 L')3 b", 16)])
+def test_sequence_length(engine, seq, length):
+    assert engine.parse_sequence(seq)[1] == length
+
+
+@pytest.mark.parametrize("seq", ["(RU", "RU)", "R)(U", "RX", "D", "R2'"])
+def test_invalid_sequence_raises(engine, seq):
+    with pytest.raises(ValueError):
+        engine.parse_sequence(seq)
+
+
+def test_power_matches_spectral_order(engine):
+    """(seq)^k עם k = הסדר הספקטרלי מחזיר למצב הפתור."""
+    k = engine.calculate_order_spectral(engine.get_sequence_matrix("RUL'B"))
+    assert engine.is_solved(engine.apply_sequence(f"(RUL'B){k}"))
+    assert not engine.is_solved(engine.apply_sequence(f"(RUL'B){k // 2}"))
