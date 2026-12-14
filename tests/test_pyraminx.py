@@ -161,3 +161,28 @@ def test_tip_moves_commute_with_everything(engine):
             a = engine.get_sequence_matrix(tip + other).toarray()
             b = engine.get_sequence_matrix(other + tip).toarray()
             assert np.allclose(a, b), (tip, other)
+
+
+SPECTRAL_SEQS = ["U", "u", "RUR'U'", "RU", "RUL'B", "R'L'RL", "rUb'L", "RL'BU'rlb", "RULB", "U'LR'B'u"]
+
+
+@pytest.mark.parametrize("seq", SPECTRAL_SEQS)
+def test_spectral_order_matches_brute_force(engine, seq):
+    M = engine.get_sequence_matrix(seq)
+    k = engine.calculate_order_spectral(M)
+    assert k == engine.brute_force_order(M)
+    assert engine.analyze_spectral_structure(M) == k
+
+
+@pytest.mark.parametrize("seq", SPECTRAL_SEQS)
+def test_spectral_piece_orders_match_brute_force(engine, seq):
+    """לכל חלק: הסדר הספקטרלי = מספר הביצועים עד שהבלוק שלו חוזר למצב הפתור."""
+    M = engine.get_sequence_matrix(seq)
+    expected = []
+    for piece in range(15):
+        blk = slice(piece * 9, piece * 9 + 9)
+        v, k = M @ engine.v_solved, 1
+        while not np.allclose(v[blk], engine.v_solved[blk], atol=1e-6):
+            v, k = M @ v, k + 1
+        expected.append(k)
+    assert engine.spectral_piece_orders(M) == expected

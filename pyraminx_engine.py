@@ -2,6 +2,7 @@ import numpy as np
 import scipy.sparse as sp
 import math
 import re
+from fractions import Fraction
 
 # שוחזר מתוך __pycache__/pyraminx_engine.cpython-313.pyc (ההערות המקוריות לא נשמרו ב-bytecode)
 
@@ -22,6 +23,12 @@ PIECES = {
     0: 'R', 1: 'RB', 2: 'UR', 3: 'UB', 4: 'U', 5: 'RL', 6: 'LB', 7: 'UL',
     8: 'L', 9: 'URLB', 10: 'RBL', 11: 'URB', 12: 'LBU', 13: 'ULR', 14: 'B',
 }
+
+# סוגי החלקים (לפי מספר הקודקודים בשם): קצה, מקצוע, מרכז צירי; URLB הוא הליבה ולא זז אף פעם
+TIPS = [i for i, p in PIECES.items() if len(p) == 1]
+EDGES = [i for i, p in PIECES.items() if len(p) == 2]
+AXIAL_CENTERS = [i for i, p in PIECES.items() if len(p) == 3]
+CORE = [i for i, p in PIECES.items() if len(p) == 4]
 
 # שכבה של קודקוד X: הקצה (tip), 3 המקצועות שנוגעים בו, והמרכז הצירי שלו.
 # המרכז הצירי יושב על הציר של X, במרכז הפאה שמול X (10/11/12/13).
@@ -192,6 +199,64 @@ class PyraminxEngine:
                 return k
         raise RuntimeError(f"לא חזרנו למצב הפתור תוך {max_k} צעדים")
 
+    @staticmethod
+    def _eigen_order(ev):
+        """הסדר של ערך עצמי על מעגל היחידה: e^(2πi·p/q) -> q (ו-1 עבור ערך עצמי 1)."""
+        phase = abs(np.angle(ev) / (2 * np.pi))
+        if phase < 1e-8:
+            return 1
+        return Fraction(phase).limit_denominator(5000).denominator
+
+    def calculate_order_spectral(self, M):
+        """
+        הסדר של M מתוך הערכים העצמיים בלבד.
+        M אורתוגונלית ושייכת לחבורה סופית, לכן כל ערך עצמי הוא שורש יחידה e^(2πi·p/q),
+        ו-M^k = I בדיוק כש-k מתחלק בכל המכנים q. הסדר = LCM של המכנים.
+        """
+        evals = np.linalg.eigvals(M.toarray())
+        return math.lcm(*{self._eigen_order(ev) for ev in evals})
+
+    def spectral_piece_orders(self, M):
+        """
+        לכל חלק: אחרי כמה ביצועים של M הוא חוזר למקומו ולכיוונו.
+        כל וקטור עצמי מערב רק חלקים שהמחזור שלהם מכיל את הערך העצמי שלו,
+        אז הסדר של חלק = LCM של סדרי הערכים העצמיים שהווקטורים שלהם נוגעים בו.
+        """
+        evals, evecs = np.linalg.eig(M.toarray())
+        orders = [1] * self.n_cubies
+        for ev, vec in zip(evals, evecs.T):
+            q = self._eigen_order(ev)
+            for dim in np.where(np.abs(vec) > 1e-4)[0]:
+                piece = dim // 9
+                orders[piece] = math.lcm(orders[piece], q)
+        return orders
+
+    def analyze_spectral_structure(self, M):
+        """מדפיס את פירוק M למחזורים (לפי סוג חלק) ומחזיר את הסדר: LCM של כל המחזורים."""
+        orders = self.spectral_piece_orders(M)
+        by_order = {}
+        for piece, q in enumerate(orders):
+            by_order.setdefault(q, []).append(piece)
+
+        print("\n" + "=" * 40)
+        print("🔍 ניתוח מבני ספקטרלי (Spectral Analysis)")
+        print("=" * 40)
+        for q in sorted(by_order):
+            pieces = by_order[q]
+            if q == 1:
+                print(f"🔹 מחזור 1 (סטטיים): {len(pieces)} חלקים.")
+            else:
+                print(f"🔸 מחזור {q}: {len(pieces)} חלקים משתתפים.")
+            for label, group in (("קצוות", TIPS), ("מקצועות", EDGES), ("מרכזים צירים", AXIAL_CENTERS), ("ליבה", CORE)):
+                names = [PIECES[i] for i in pieces if i in group]
+                if names:
+                    print(f"   ∟ {label}: {names}")
+        print("=" * 40)
+
+        k = math.lcm(*orders)
+        print(f"📊 LCM (הסדר): {k}")
+        return k
+
 
 def validate_sequence(sequence):
     """זורק שגיאה אם יש בנוסחה תווים שהמנוע לא מכיר (במקום להתעלם מהם בשקט)."""
@@ -223,13 +288,19 @@ if __name__ == "__main__":
             M_seq = engine.get_sequence_matrix(user_input)
             L = len(re.findall(MOVE_PATTERN, user_input))
 
-            k = engine.brute_force_order(M_seq)
+            # הסדר מתוך הערכים העצמיים, ואימות בהעלאה בחזקה
+            k = engine.analyze_spectral_structure(M_seq)
+            verified = engine.is_solved(np.linalg.matrix_power(M_seq.toarray(), k) @ engine.v_solved)
             duration = time.time() - start_time
 
             print(f"\n📊 תוצאות עבור: {user_input}")
             print(f"   • סדר (k): {k}")
             print(f"   • סה\"כ מהלכים (L*k): {L * k}")
             print(f"   • זמן חישוב: {duration:.4f} שניות")
+            if verified:
+                print("   • אימות: ✅ בביצוע k פעמים הפירמינקס חוזר לפתרון מלא.")
+            else:
+                print(f"   • אימות: ❌ סטייה! סדר בהכפלה חוזרת: {engine.brute_force_order(M_seq)}")
 
             print("מציג את מצב הפירמינקס אחרי הרצף...")
             visualizer.draw(M_seq @ engine.v_solved, title=f"State after: {user_input}")
