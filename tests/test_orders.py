@@ -101,3 +101,27 @@ def test_to_full_state_roundtrip():
         for i in range(27):
             R = full[i * 9:(i + 1) * 9].reshape(3, 3, order="F")
             assert np.allclose(R @ R.T, np.eye(3)) and np.isclose(np.linalg.det(R), 1), (seq, i)
+
+
+@pytest.mark.parametrize("mode,seq,expected", CASES, ids=[f"{m}:{s}" for m, s, _ in CASES])
+def test_order_structural(mode, seq, expected):
+    eng = get_engine(mode)
+    M, _ = eng.get_sequence_matrix(seq)
+    assert eng.calculate_order_structural(M) == expected
+
+
+@pytest.mark.parametrize("seq", ["R U", T_PERM, "R U2 D' B D'", "x", "M2 U M2 U2 M2 U M2", "r U' f2 E S'"])
+def test_structural_piece_orders_match_spectral(engine, seq):
+    """לכל קוביה: הסדר המבני = LCM של סדרי הערכים העצמיים שהווקטורים העצמיים שלהם נוגעים בה."""
+    from fractions import Fraction
+    import math
+    M, _ = engine.get_sequence_matrix(seq)
+    evals, evecs = np.linalg.eig(M.toarray())
+    spectral = [1] * 27
+    for ev, vec in zip(evals, evecs.T):
+        phase = abs(np.angle(ev) / (2 * np.pi))
+        q = 1 if phase < 1e-8 else Fraction(phase).limit_denominator(5000).denominator
+        for dim in np.where(np.abs(vec) > 1e-4)[0]:
+            c = int(engine.dim_to_cubie[dim])
+            spectral[c] = math.lcm(spectral[c], q)
+    assert engine.structural_piece_orders(M) == spectral

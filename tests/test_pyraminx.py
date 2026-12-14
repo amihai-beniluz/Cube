@@ -218,3 +218,16 @@ def test_power_matches_spectral_order(engine):
     k = engine.calculate_order_spectral(engine.get_sequence_matrix("RUL'B"))
     assert engine.is_solved(engine.apply_sequence(f"(RUL'B){k}"))
     assert not engine.is_solved(engine.apply_sequence(f"(RUL'B){k // 2}"))
+
+
+@pytest.mark.parametrize("seq", SPECTRAL_SEQS + ["(RUL'B)5", "((RU)2 L')3 b"])
+def test_structural_matches_spectral(engine, seq):
+    M = engine.get_sequence_matrix(seq)
+    assert engine.structural_piece_orders(M) == engine.spectral_piece_orders(M)
+    assert engine.calculate_order_structural(M) == engine.calculate_order_spectral(M)
+
+
+def test_structural_rejects_non_monomial(engine):
+    M = engine.moves['U'] + engine.moves['R']
+    with pytest.raises(ValueError):
+        engine.calculate_order_structural(M)

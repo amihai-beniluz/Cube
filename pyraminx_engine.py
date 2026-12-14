@@ -4,6 +4,8 @@ import math
 import re
 from fractions import Fraction
 
+from structural import structural_order, structural_piece_orders
+
 # שוחזר מתוך __pycache__/pyraminx_engine.cpython-313.pyc (ההערות המקוריות לא נשמרו ב-bytecode)
 
 # --- גאומטריה: אותם קודקודים כמו ב-PyraminxVisualizer ---
@@ -59,6 +61,8 @@ class PyraminxEngine:
     def __init__(self):
         self.n_cubies = 15
         self.dim_v = 135
+        self.block_slices = [slice(9 * i, 9 * i + 9) for i in range(self.n_cubies)]
+        self.dim_to_cubie = np.repeat(np.arange(self.n_cubies), 9)
 
         # מצב פתור: מטריצת יחידה לכל חלק
         vec_i3 = np.eye(3).flatten(order='F')
@@ -265,6 +269,14 @@ class PyraminxEngine:
                 orders[piece] = math.lcm(orders[piece], q)
         return orders
 
+    def structural_piece_orders(self, M):
+        """לכל חלק: הסדר שלו מתוך פירוק התמורה למחזורים (O(nnz), בלי פירוק עצמי)."""
+        return structural_piece_orders(M, self.block_slices, self.dim_to_cubie)
+
+    def calculate_order_structural(self, M):
+        """הסדר של M מתוך המבנה: LCM של אורך מחזור × סדר הסיבוב המצטבר, לכל מחזור."""
+        return structural_order(M, self.block_slices, self.dim_to_cubie)
+
     def analyze_spectral_structure(self, M):
         """מדפיס את פירוק M למחזורים (לפי סוג חלק) ומחזיר את הסדר: LCM של כל המחזורים."""
         orders = self.spectral_piece_orders(M)
@@ -315,6 +327,7 @@ if __name__ == "__main__":
 
             # הסדר מתוך הערכים העצמיים, ואימות בהעלאה בחזקה
             k = engine.analyze_spectral_structure(M_seq)
+            k_struct = engine.calculate_order_structural(M_seq)
             verified = engine.is_solved(np.linalg.matrix_power(M_seq.toarray(), k) @ engine.v_solved)
             duration = time.time() - start_time
 
@@ -322,6 +335,7 @@ if __name__ == "__main__":
             print(f"   • סדר (k): {k}")
             print(f"   • סה\"כ מהלכים (L*k): {L * k}")
             print(f"   • זמן חישוב: {duration:.4f} שניות")
+            print(f"   • סדר מבני (מחזורי התמורה): {k_struct} {'✅' if k_struct == k else '❌ שונה מהספקטרלי!'}")
             if verified:
                 print("   • אימות: ✅ בביצוע k פעמים הפירמינקס חוזר לפתרון מלא.")
             else:

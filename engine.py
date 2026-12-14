@@ -4,6 +4,7 @@ from fractions import Fraction
 import math
 import re
 import time
+from structural import structural_order, structural_piece_orders
 from visualizer import CubeVisualizer
 
 CENTER_INDICES = (4, 10, 12, 14, 16, 22)
@@ -312,6 +313,14 @@ class QuantumCubeEngine:
             res = (res * o) // math.gcd(res, o)
         return res
 
+    def structural_piece_orders(self, M):
+        """לכל חלק: הסדר שלו מתוך פירוק התמורה למחזורים (O(nnz), בלי פירוק עצמי)."""
+        return structural_piece_orders(M, self.block_slices, self.dim_to_cubie)
+
+    def calculate_order_structural(self, M):
+        """הסדר של M מתוך המבנה: LCM של אורך מחזור × סדר הסיבוב המצטבר, לכל מחזור."""
+        return structural_order(M, self.block_slices, self.dim_to_cubie)
+
     def analyze_spectral_structure(self, M):
         """
         מנתח את המבנה המחזורי ומציג את המחזורים בצורה נכונה.
@@ -436,6 +445,7 @@ if __name__ == "__main__":
 
             # 2. חישוב הסדר (k) באמצעות ערכים עצמיים
             k = engine.analyze_spectral_structure(M_seq)
+            k_struct = engine.calculate_order_structural(M_seq)
             # engine.print_full_spectral_table(M_seq)
 
             print(f"🔄 מחשב אימות עבור k={k}...")
@@ -454,6 +464,7 @@ if __name__ == "__main__":
             print(f"   • סדר (k): {k}")
             print(f"   • סה\"כ מהלכים (L*k): {L * k}")
             print(f"   • זמן חישוב: {duration:.4f} שניות")
+            print(f"   • סדר מבני (מחזורי התמורה): {k_struct} {'✅' if k_struct == k else '❌ שונה מהספקטרלי!'}")
 
             if is_solved:
                 print("   • אימות: ✅ המודל מדויק! בביצוע k פעמים הקוביה חוזרת לפתרון מלא.")
