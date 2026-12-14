@@ -9,8 +9,10 @@ import re
 _H = math.sqrt(2 / 3)
 VERTICES = {
     'U': np.array([0, _H, 0]),
-    'L': np.array([-0.5, 0, -math.sqrt(3) / 6]),
-    'R': np.array([0.5, 0, -math.sqrt(3) / 6]),
+    # כשמסתכלים על הפאה הקדמית (מול B) עם U למעלה, הצופה עומד בצד z שלילי ומסתכל לכיוון +z,
+    # ולכן ימין במסך הוא x שלילי: R חייב להיות ב-x שלילי, אחרת הפירמידה היא תמונת מראה.
+    'L': np.array([0.5, 0, -math.sqrt(3) / 6]),
+    'R': np.array([-0.5, 0, -math.sqrt(3) / 6]),
     'B': np.array([0, 0, math.sqrt(3) / 3]),
 }
 CENTROID = sum(VERTICES.values()) / 4
@@ -169,21 +171,59 @@ class PyraminxEngine:
         M = self.get_sequence_matrix(sequence)
         return M @ state
 
+    def is_solved(self, v, atol=1e-5):
+        return np.allclose(v, self.v_solved, atol=atol)
+
+    def brute_force_order(self, M, max_k=10000):
+        """מפעיל את M שוב ושוב על המצב הפתור עד שחוזרים אליו."""
+        v = self.v_solved
+        for k in range(1, max_k + 1):
+            v = M @ v
+            if self.is_solved(v):
+                return k
+        raise RuntimeError(f"לא חזרנו למצב הפתור תוך {max_k} צעדים")
+
+
+def validate_sequence(sequence):
+    """זורק שגיאה אם יש בנוסחה תווים שהמנוע לא מכיר (במקום להתעלם מהם בשקט)."""
+    leftover = re.sub(r"[URLB]'?|\s", "", sequence)
+    if leftover:
+        raise ValueError(f"תווים לא חוקיים: {leftover!r} (מותר: U R L B, עם ' להיפוך)")
+
 
 if __name__ == "__main__":
+    import time
+    from PyraminxVisualizer import PyraminxShellVisualizer
+
     print("🔺 Pyraminx Spectral Engine")
     print("=" * 50)
 
     engine = PyraminxEngine()
+    visualizer = PyraminxShellVisualizer()
+    print("הקלד 'exit' ליציאה")
 
-    # בדיקה: כל מהלך בסיסי בחזקת 3 צריך להחזיר ליחידה
-    print("\n🔍 בדיקת סדרים של מהלכים בסיסיים:")
-    for move in ['U', 'R', 'L', 'B']:
-        M = engine.moves[move]
-        M3 = M @ M @ M
+    while True:
+        user_input = input("\nהזן נוסחה (לדוגמה: RUR'U', ניתן להשתמש בתווים URLB): ")
+        if user_input.strip().lower() == 'exit':
+            break
 
-        is_identity = np.allclose(M3.toarray(), np.eye(135), atol=1e-10)
-        print(f"   {move}³ = I? {is_identity}")
+        try:
+            validate_sequence(user_input)
+            start_time = time.time()
 
-    print("\n✅ המנוע מוכן לשימוש!")
-    print("   השתמש ב-PyraminxShellVisualizer לויזואליזציה.")
+            M_seq = engine.get_sequence_matrix(user_input)
+            L = len(re.findall(r"[URLB]'?", user_input))
+
+            k = engine.brute_force_order(M_seq)
+            duration = time.time() - start_time
+
+            print(f"\n📊 תוצאות עבור: {user_input}")
+            print(f"   • סדר (k): {k}")
+            print(f"   • סה\"כ מהלכים (L*k): {L * k}")
+            print(f"   • זמן חישוב: {duration:.4f} שניות")
+
+            print("מציג את מצב הפירמינקס אחרי הרצף...")
+            visualizer.draw(M_seq @ engine.v_solved, title=f"State after: {user_input}")
+
+        except Exception as e:
+            print(f"❌ שגיאה בניתוח הרצף: {e}")

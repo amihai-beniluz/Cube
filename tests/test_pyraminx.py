@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pyraminx_engine import PyraminxEngine, LAYERS, piece_position
+from pyraminx_engine import PyraminxEngine, LAYERS, PIECES, piece_position
 from PyraminxVisualizer import PyraminxShellVisualizer
 
 TIPS = {'U': 4, 'R': 0, 'L': 8, 'B': 14}
@@ -20,10 +20,37 @@ def move_perm(engine, name):
             for t in range(15)]
 
 
-def test_positions_match_visualizer():
-    centers = PyraminxShellVisualizer().centers
-    for i in range(15):
-        assert np.allclose(piece_position(i), centers[i] - centers[9]), i
+def test_visualizer_stickers():
+    from collections import Counter
+    vis = PyraminxShellVisualizer()
+    per_piece = Counter(p for p, _, _ in vis.stickers)
+    assert len(vis.stickers) == 36
+    assert all(per_piece[i] == (2 if len(PIECES[i]) == 2 else 3) for i in per_piece)
+    assert 9 not in per_piece
+
+
+def face_colors(engine, vis, seq):
+    from collections import Counter, defaultdict
+    state = engine.apply_sequence(seq)
+    faces = defaultdict(Counter)
+    for piece, face, _ in vis.stickers:
+        faces[face][vis.sticker_color(state, piece, face)] += 1
+    return faces
+
+
+def test_visualizer_solved_faces_are_single_colored(engine):
+    faces = face_colors(engine, PyraminxShellVisualizer(), "")
+    assert all(len(c) == 1 and sum(c.values()) == 9 for c in faces.values())
+
+
+@pytest.mark.parametrize("name", list(LAYERS))
+def test_visualizer_move_changes_four_stickers_per_side_face(engine, name):
+    vis = PyraminxShellVisualizer()
+    faces = face_colors(engine, vis, name)
+    for face, counts in faces.items():
+        own = vis.face_colors[face]
+        assert "gray" not in counts
+        assert counts[own] == (9 if face == name else 5), (face, counts)
 
 
 @pytest.mark.parametrize("name", list(LAYERS))
