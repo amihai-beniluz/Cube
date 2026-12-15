@@ -24,7 +24,8 @@ Xᵀ·X השיורי (אחרי הטלה על מה שכבר נבחר), כך שכ�
   אותה צלע).
 - share_layer: יוצר אחד מזיז את שניהם (⟨R,U⟩: R או U; 2×2×2: U, R, F; פירמינקס: U, R, L, B).
 
-הרצה:  uv run python -m spectrum.pairs   (כ-4.5 דקות, שיא 4GB; ⟨R,U⟩ דורש את ה-cache של spectrum.ru_gram)
+הרצה:  uv run python -m spectrum.pairs   (כ-4.5 דקות, שיא 4GB; אם ה-cache של ⟨R,U⟩ חסר, הוא נבנה קודם:
+       BFS כ-9 דקות ו-Gram כ-15 דקות, דרך spectrum.ru_gram)
 פלט:   spectrum/results_pairs.json, spectrum/pairs_curve.png
 """
 import itertools
@@ -269,7 +270,11 @@ def small_puzzle(make, kind, generators):
 
 
 def ru_puzzle():
+    from spectrum import ru_gram
     from spectrum.ru_gram import GRAM, RHS
+    if not (os.path.exists(GRAM) and os.path.exists(RHS)):
+        log("אין Gram של ⟨R,U⟩ ב-cache: בונה (BFS כ-9 דקות אם חסר, ואז Gram כ-15 דקות)")
+        ru_gram.main()
     G = np.load(GRAM).astype(np.float64)
     z = np.load(RHS)
     sums = (int(z["n"]), float(z["sum_y"]), float(z["sum_y2"]), float(z["sum_null"]), float(z["sum_null2"]))

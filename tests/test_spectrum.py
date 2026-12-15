@@ -146,3 +146,26 @@ def test_large_exact_fit_and_evaluate_match_small_path(pyra_bfs, monkeypatch):
     # הבדל של 1e-12 בין שני הפתרונות המדויקים יכול להפוך שוויון בבחירת מהלך ברולאאוט בודד
     assert abs(big["greedy_solve_rate"] - small["greedy_solve_rate"]) <= 2 / 20000
     assert np.allclose(large.predict(V, space.n_points, 2, np.arange(d.size), real["beta"], real["mu"]), real["pred"])
+
+
+def test_pair_forward_selection_matches_exact_fit(pyra_bfs):
+    """spectrum.pairs: סדר 1 מתוך בלוקי הזוגות, ובחירה קדימה של כל הזוגות = ההתאמה המדויקת."""
+    from spectrum import pairs
+    space, codes, dist, nbr = pyra_bfs
+    V = space.decode(codes)
+    d = dist.astype(np.float64)
+    null = d[np.random.default_rng(1).permutation(d.size)]
+    G, b, bn = pairs.full_gram(V, space.n_points, d, null)
+    exact = {}
+    for k in (1, 2):
+        X = design_matrix(V, space.n_points, k)
+        w, _ = _solve(X, d - d.mean())
+        exact[k] = r2(d, X @ w + d.mean())
+    sums = (d.size, d.sum(), (d * d).sum(), null.sum(), (null * null).sum())
+    pieces = pairs.pyraminx_pieces(space, ["U", "R", "L", "B"])
+    res = pairs.analyse("pyraminx_no_tips", G, b, bn, sums, space.n_points, pieces, exact)  # assert פנימי
+    assert res["n_pairs"] == 45 and len(res["curve"]) == 46
+    assert all(x <= y + 1e-12 for x, y in zip(res["curve"], res["curve"][1:]))
+    # 12 הזוגות הראשונים: מקצוע + המרכז הצירי של אחד מקצותיו
+    first = res["pairs"][:12]
+    assert all(p["type"] == "AE" and p["n_shared_faces"] == 2 and p["share_layer"] for p in first)
