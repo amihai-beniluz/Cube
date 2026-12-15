@@ -117,3 +117,32 @@ def test_indicator_matches_sparse(k):
 def test_cube2_distribution():
     _, dist, _ = cube2().bfs()
     assert np.bincount(dist).tolist() == CUBE2_KNOWN_DISTRIBUTION
+
+
+def test_indicator_gram_matches_sparse():
+    rng = np.random.default_rng(1)
+    n_points = np.array([5, 3, 4, 2])
+    V = np.stack([rng.integers(0, p, 3000) for p in n_points], 1)
+    for k in (1, 2, 3):
+        X = design_matrix(V, n_points, k)
+        assert np.allclose(IndicatorMatrix(V, n_points, k).gram(), (X.T @ X).toarray())
+
+
+def test_large_exact_fit_and_evaluate_match_small_path(pyra_bfs, monkeypatch):
+    """ההתאמה בחתיכות (Gram מצטבר) וההערכה בחתיכות נותנות את מה שנותן המסלול הרגיל."""
+    from spectrum import large
+    from spectrum.models import evaluate, fit_order
+    monkeypatch.setattr(large, "CHUNK", 100_000)  # כמה חתיכות גם בפירמינקס
+    space, codes, dist, nbr = pyra_bfs
+    V, d = space.decode(codes).astype(np.uint8), dist.astype(float)
+    null = d[np.random.default_rng(1).permutation(d.size)]
+    real, ctrl = large.exact_fit(V, space.n_points, 2, np.arange(d.size), [d, null], log=lambda *a: None)
+    pred, info = fit_order(V, space.n_points, d, 2, log=lambda *a: None)
+    assert abs(real["info"]["R2"] - info["R2"]) < 1e-8
+    assert abs(ctrl["info"]["R2"] - info["null_R2"]) < 1e-8
+    assert real["info"]["orthogonality"] < 1e-10
+    big, small = large.evaluate(real["pred"], dist, nbr, max_steps=40), evaluate(pred, dist, nbr)
+    assert abs(big["optimal_move_rate"] - small["optimal_move_rate"]) < 1e-9
+    # הבדל של 1e-12 בין שני הפתרונות המדויקים יכול להפוך שוויון בבחירת מהלך ברולאאוט בודד
+    assert abs(big["greedy_solve_rate"] - small["greedy_solve_rate"]) <= 2 / 20000
+    assert np.allclose(large.predict(V, space.n_points, 2, np.arange(d.size), real["beta"], real["mu"]), real["pred"])

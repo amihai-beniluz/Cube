@@ -83,6 +83,31 @@ class IndicatorMatrix:
         list(_POOL.map(part, self._groups()))
         return out
 
+    def gram(self):
+        """
+        Xᵀ·X צפוף. בלוק של שתי k-יות c1, c2 הוא היסטוגרמה דו-ממדית של הקודים שלהן
+        (bincount על c1·width_c2 + c2); בלוק של k-יה עם עצמה הוא אלכסוני (אחד לכל שורה).
+        כל thread אחראי על k-יות c1 משלו, ולכן הבלוקים שהוא כותב לא חופפים לאחרים.
+        """
+        n = self.shape[1]
+        G = np.zeros((n, n))
+
+        def part(group):
+            for c1 in group:
+                a1, b1 = int(self.offsets[c1]), int(self.offsets[c1 + 1])
+                code1 = self.codes[c1].astype(np.int64)
+                diag = np.arange(a1, b1)
+                G[diag, diag] += np.bincount(code1, minlength=b1 - a1)
+                for c2 in range(c1 + 1, self.m):
+                    a2, b2 = int(self.offsets[c2]), int(self.offsets[c2 + 1])
+                    block = np.bincount(code1 * (b2 - a2) + self.codes[c2],
+                                        minlength=(b1 - a1) * (b2 - a2)).reshape(b1 - a1, b2 - a2)
+                    G[a1:b1, a2:b2] += block
+                    G[a2:b2, a1:b1] += block.T
+        # קבוצות משולבות (c, c+T, c+2T...), כי ל-k-יות הראשונות יש יותר זוגות
+        list(_POOL.map(part, [range(t, self.m, THREADS) for t in range(THREADS)]))
+        return G
+
     def column_sq_norms(self, row_scale=None):
         """‖עמודה‖² של diag(row_scale)·X: סכום r² על השורות שבהן העמודה דולקת."""
         sq = np.ones(self.shape[0]) if row_scale is None else row_scale ** 2
