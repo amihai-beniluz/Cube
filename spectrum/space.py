@@ -20,6 +20,14 @@ def _key(x):
     return tuple(np.round(x, 6) + 0.0)  # + 0.0 מאחד את 0.0- עם 0.0
 
 
+def _member(x, sorted_set):
+    """לכל איבר של x: האם הוא נמצא במערך הממוין sorted_set."""
+    if sorted_set.size == 0:
+        return np.zeros(x.size, bool)
+    i = np.minimum(np.searchsorted(sorted_set, x), sorted_set.size - 1)
+    return sorted_set[i] == x
+
+
 class StateSpace:
     """
     Args:
@@ -28,6 +36,8 @@ class StateSpace:
         pieces: החלקים שנכנסים למצב. חלק שלא זז אף פעם (נקודה אחת) מושמט.
                 הקבוצה חייבת להיות סגורה: חלק מהרשימה לא נכנס למשבצת של חלק מחוץ לה.
     """
+
+    BFS_CHUNK = 1 << 22  # מצבים בחזית לכל חתיכה (השכנים: חתיכה × מהלכים × 8 בתים)
 
     def __init__(self, engine, generators, pieces):
         n = len(engine.block_slices)
@@ -126,8 +136,14 @@ class StateSpace:
         layers = [solved]
         prev, cur = np.empty(0, np.int64), solved
         while cur.size:
-            nb = np.unique(self.neighbours(cur))
-            nb = nb[~np.isin(nb, cur, assume_unique=True) & ~np.isin(nb, prev, assume_unique=True)]
+            # בחתיכות של החזית, כדי שהשכנים (חזית × מהלכים) לא ייווצרו כולם בבת אחת.
+            # cur ו-prev ממוינים (פלט של unique), ולכן הסינון הוא searchsorted, בלי מיון נוסף
+            parts = []
+            for a in range(0, cur.size, self.BFS_CHUNK):
+                nb = np.unique(self.neighbours(cur[a:a + self.BFS_CHUNK]))
+                parts.append(nb[~_member(nb, cur) & ~_member(nb, prev)])
+            nb = np.unique(np.concatenate(parts))
+            del parts
             prev, cur = cur, nb
             if nb.size:
                 layers.append(nb)

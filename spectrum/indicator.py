@@ -12,12 +12,19 @@ k-יה c תופסת טווח עמודות משלה [offset_c, offset_c + width_c
 (אחרת uint32): 2·N·m בתים, פי 6 פחות מ-CSR עם data ב-float64 ואינדקסים ב-int64.
 העבודה היא לכל k-יה בנפרד: ה-gather קורא מוקטור של width_c ערכים בלבד (נכנס ל-cache),
 ו-bincount כותב לטווח של width_c, כך שאין גישה אקראית לכל וקטור העמודות.
+המכפלות רצות במקביל על קבוצות של k-יות (threads; numpy משחרר את ה-GIL ב-gather). נמדד
+ב-relative_both סדר 3: matvec מ-1.9 ל-0.9 שניות ב-4 threads, rmatvec מ-1.5 ל-1.2-1.3
+(bincount כמעט לא מרוויח). יותר מ-4 threads לא עזר (רוחב הפס של הזיכרון).
 כללי: משמש כל פאזל וכל סדר (גם בשלב 3, ⟨R,U⟩).
 """
 import itertools
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from scipy.sparse.linalg import LinearOperator
+
+THREADS = 4
+_POOL = ThreadPoolExecutor(THREADS)
 
 
 class IndicatorMatrix:
@@ -49,15 +56,18 @@ class IndicatorMatrix:
     def nbytes(self):
         return self.codes.nbytes
 
-    def _ranges(self):
-        for c in range(self.m):
-            yield c, int(self.offsets[c]), int(self.offsets[c + 1])
+    def _groups(self):
+        """הקבוצות של k-יות, אחת לכל thread."""
+        return [g for g in np.array_split(np.arange(self.m), THREADS) if g.size]
 
     def matvec(self, v, row_scale=None):
         """X·v, ואם נתון row_scale: diag(row_scale)·X·v."""
-        out = np.zeros(self.shape[0])
-        for c, a, b in self._ranges():
-            out += v[a:b][self.codes[c]]
+        def part(group):
+            out = np.zeros(self.shape[0])
+            for c in group:
+                out += v[self.offsets[c]:self.offsets[c + 1]][self.codes[c]]
+            return out
+        out = sum(_POOL.map(part, self._groups()))
         return out if row_scale is None else out * row_scale
 
     def rmatvec(self, u, row_scale=None):
@@ -65,8 +75,12 @@ class IndicatorMatrix:
         if row_scale is not None:
             u = u * row_scale
         out = np.empty(self.shape[1])
-        for c, a, b in self._ranges():
-            out[a:b] = np.bincount(self.codes[c], weights=u, minlength=b - a)
+
+        def part(group):  # כל k-יה כותבת לטווח עמודות משלה: אין התנגשויות בין threads
+            for c in group:
+                a, b = self.offsets[c], self.offsets[c + 1]
+                out[a:b] = np.bincount(self.codes[c], weights=u, minlength=b - a)
+        list(_POOL.map(part, self._groups()))
         return out
 
     def column_sq_norms(self, row_scale=None):
