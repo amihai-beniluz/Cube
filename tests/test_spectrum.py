@@ -1,8 +1,11 @@
 """מרחב המצבים של spectrum/: טבלאות המהלכים, BFS, והמודלים."""
 import numpy as np
 import pytest
+import scipy.sparse as sp
 
 from pyraminx_engine import AXIAL_CENTERS, EDGES, TIPS, PyraminxEngine
+from spectrum.frames import VARIANTS, pyraminx_relative
+from spectrum.indicator import IndicatorMatrix
 from spectrum.models import _solve, design_matrix, r2
 from spectrum.puzzles import CUBE2_KNOWN_DISTRIBUTION, PYRAMINX_NO_TIPS_STATES, cube2, pyraminx_no_tips
 from spectrum.space import StateSpace
@@ -59,6 +62,55 @@ def test_lsmr_matches_exact_projection(pyra_bfs):
     exact, _ = _solve(X, d - d.mean())
     iterative, _ = _solve(X, d - d.mean(), force_lsmr=True)
     assert abs(r2(d, X @ exact + d.mean()) - r2(d, X @ iterative + d.mean())) < 1e-6
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_relative_encoding_is_one_to_one(pyra_bfs, variant):
+    """הקידוד היחסי מתאר את אותם מצבים: כל מצב מקבל וקטור אחר, והמצב הפתור הוא אפסים."""
+    space, codes, dist, _ = pyra_bfs
+    W, n_points, _ = pyraminx_relative(space, space.decode(codes), variant)
+    assert W.shape[1] == (16 if variant == "both" else 10)
+    code = np.zeros(codes.size, np.int64)
+    for j in range(W.shape[1]):
+        code = code * n_points[j] + W[:, j]
+    assert np.unique(code).size == codes.size
+    assert (W[dist == 0] == 0).all()
+
+
+def test_relative_edge_returns_home_after_one_turn(pyra_bfs):
+    """אחרי U בודד: ביחס למרכז של U, כל מקצוע ששכן לו בבית חזר הביתה (אפס)."""
+    space, codes, dist, nbr = pyra_bfs
+    after_u = nbr[np.flatnonzero(dist == 0)[0], space.move_names.index("U")]
+    W, _, names = pyraminx_relative(space, space.decode(codes[[after_u]]), "both")
+    assert all(W[0, j] == 0 for j, name in enumerate(names) if name.endswith("center U"))
+
+
+def test_weighted_lsmr_matches_exact(pyra_bfs):
+    space, codes, dist, _ = pyra_bfs
+    d = dist.astype(float)
+    w = 1 / np.bincount(dist)[dist]
+    X = design_matrix(space.decode(codes), space.n_points, 2)
+    s = np.sqrt(w)
+    mean = (w * d).sum() / w.sum()
+    exact, _ = _solve(sp.diags(s) @ X, s * (d - mean))
+    iterative, _ = _solve(sp.diags(s) @ X, s * (d - mean), force_lsmr=True)
+    assert abs(r2(d, X @ exact + mean, w) - r2(d, X @ iterative + mean, w)) < 1e-6
+
+
+@pytest.mark.parametrize("k", [1, 2, 3])
+def test_indicator_matches_sparse(k):
+    """מטריצת האינדיקטורים בלי data נותנת את אותן מכפלות כמו ה-CSR, גם עם משקל לשורות."""
+    rng = np.random.default_rng(0)
+    n_points = np.array([5, 3, 4, 2, 6])
+    V = np.stack([rng.integers(0, p, 2000) for p in n_points], 1)
+    X, Xi = design_matrix(V, n_points, k), IndicatorMatrix(V, n_points, k)
+    assert Xi.shape == X.shape
+    v, u, r = rng.normal(size=X.shape[1]), rng.normal(size=X.shape[0]), rng.random(X.shape[0])
+    assert np.allclose(Xi.matvec(v), X @ v)
+    assert np.allclose(Xi.rmatvec(u), X.T @ u)
+    assert np.allclose(Xi.matvec(v, r), r * (X @ v))
+    assert np.allclose(Xi.rmatvec(u, r), X.T @ (r * u))
+    assert np.allclose(Xi.column_sq_norms(r), (sp.diags(r) @ X).multiply(sp.diags(r) @ X).sum(0))
 
 
 @pytest.mark.slow
